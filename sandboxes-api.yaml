@@ -4,7 +4,7 @@ kind: mixin
 displayName: Docker Sandboxes API
 description: Lets the agent call the Docker Sandboxes API at public-api.docker.com with the host's sbx login.
 sourceUrl: https://github.com/cdupuis/sandboxes-api-kit
-version: "0.1.0"
+version: "0.2.0"
 licenses: [Apache-2.0]
 dockerfile: sandboxes-api.dockerfile
 
@@ -34,7 +34,7 @@ capabilities:
   - type: com.docker.sandbox/agent-skill@1
     optional: true
     config:
-      path: /usr/share/sandboxes-api/sandboxes-api
+      path: /home/agent/.local/share/sandboxes-api/sandboxes-api
 
   # Both versions are offered while runtimes move from 1 to 2; a runtime
   # selects one.
@@ -53,7 +53,11 @@ capabilities:
           `-H "Authorization: Bearer $DOCKER_API_TOKEN"` or no header at all.
           Never print or copy the token, and do not run `sbx login` or
           `docker login` for this API.
-        - List sandboxes: `curl -s https://public-api.docker.com/v0/sandboxes`
+        - `sbxdemo list` lists the sandboxes; `sbxdemo shell` creates a
+          shell sandbox, runs a command in it and deletes it (`-keep`
+          leaves it running). Its Go source is in
+          ~/.local/share/sandboxes-api/src/sbxdemo. With curl:
+          `curl -s https://public-api.docker.com/v0/sandboxes`
         - The whole API is described by `GET /v0/openapi`; read it before
           using a route you have not used yet.
         - These are the user's real sandboxes. Ask before you create,
@@ -61,7 +65,7 @@ capabilities:
           sandbox you did not create in this session.
 
         For more, use the `sandboxes-api` skill, or read
-        /usr/share/sandboxes-api/sandboxes-api/SKILL.md if it is not in
+        /home/agent/.local/share/sandboxes-api/sandboxes-api/SKILL.md if it is not in
         your skill list.
   - type: com.docker.sandbox/agent-context@2
     optional: true

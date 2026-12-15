@@ -27,17 +27,22 @@ The workload needs `curl`. `jq` helps but is optional.
 - An agent skill, `sandboxes-api`, with the common calls and a pointer to `GET /v0/openapi`, which describes the rest of
   the API. Agents without skill support get a short version as agent context.
 
+It also ships `sbxdemo` in `~/.local/bin`, a small Go program on the
+[Docker Sandboxes SDK](https://github.com/docker/sandbox-sdk). `sbxdemo list` lists your sandboxes; `sbxdemo shell`
+creates an `sbx/shell` sandbox, runs `uname -a` and `id` in it and deletes it again (`-keep` leaves it running). It reads
+the token from `DOCKER_API_TOKEN` on every request and reports no expiry to the SDK, so the SDK sends the proxy's
+sentinel as is instead of rejecting it for an `exp` claim in the past. Its source is in `cmd/sbxdemo` and ships with the
+kit in `~/.local/share/sandboxes-api/src/sbxdemo`, so an agent can read it and start from it.
+
 The token the proxy injects can do anything your account can do with cloud sandboxes, including deleting them. The skill
 tells the agent to ask before it creates, stops, deletes or changes a sandbox, but that is an instruction to the agent,
 not something the runtime enforces. Only add the kit to sandboxes where you are fine with that.
 
-The [Docker Sandboxes SDK](https://github.com/docker/sandbox-sdk) talks to the same API if you would rather write Go than
-curl.
-
 ## Build
 
-`sandboxes-api.yaml` is the kit descriptor and `sandboxes-api.dockerfile` builds its content, which is the skill under
-`/usr/share/sandboxes-api` and the license. To build locally:
+`sandboxes-api.yaml` is the kit descriptor and `sandboxes-api.dockerfile` builds its content. Everything the kit ships
+is a regular file under `/home/agent`, because cloud sandboxes refuse a mixin with anything else in its layers. To build
+locally:
 
 ```sh
 docker buildx build -f sandboxes-api.yaml \

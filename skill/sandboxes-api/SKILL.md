@@ -21,6 +21,24 @@ AUTH="Authorization: Bearer $DOCKER_API_TOKEN"
 A 401 means the user's `sbx login` on the host has expired. Ask them to run
 `sbx login` on the host; do not try to log in from inside the sandbox.
 
+## sbxdemo
+
+`sbxdemo` (in `~/.local/bin`) is a small Go program built on the official
+Go SDK, github.com/docker/sandbox-sdk. It reads the token from
+`DOCKER_API_TOKEN` on every request, so it works with the proxy's sentinel.
+
+```sh
+sbxdemo list            # ID, name and status of every sandbox
+sbxdemo shell           # create an sbx/shell sandbox, run uname -a and id, delete it
+sbxdemo shell -keep     # the same, but leave the sandbox running
+```
+
+Its source ships with the kit in `~/.local/share/sandboxes-api/src/sbxdemo`
+(`main.go`, `go.mod`, `go.sum`; also under cmd/sbxdemo in
+github.com/cdupuis/sandboxes-api-kit). Copy it somewhere writable and use it
+as a starting point when writing Go against the API; it needs Go 1.27 and
+network access to proxy.golang.org to build. For anything else, use curl as below.
+
 ## Find out what the API can do
 
 The API describes itself. Read it before using a route for the first time,
