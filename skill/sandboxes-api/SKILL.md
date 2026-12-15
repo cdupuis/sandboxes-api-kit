@@ -37,7 +37,12 @@ Its source ships with the kit in `~/.local/share/sandboxes-api/src/sbxdemo`
 (`main.go`, `go.mod`, `go.sum`; also under cmd/sbxdemo in
 github.com/cdupuis/sandboxes-api-kit). Copy it somewhere writable and use it
 as a starting point when writing Go against the API; it needs Go 1.27 and
-network access to proxy.golang.org to build. For anything else, use curl as below.
+network access to proxy.golang.org to build.
+
+Run commands with `Cmd.Exec`, which is a single `POST /exec`. `Output`,
+`Run`, `CombinedOutput` and `Attach` attach to the process over a WebSocket
+(`/processes/{id}/interact`), and from inside a sandbox that handshake fails
+with HTTP 400. The same goes for the interact route when you use curl. For anything else, use curl as below.
 
 ## Find out what the API can do
 

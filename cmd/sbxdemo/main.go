@@ -9,7 +9,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -127,15 +126,20 @@ func shell(ctx context.Context, client *sandbox.Client, keep bool) error {
 		}()
 	}
 
-	out, err := box.Command("sh", "-c", "uname -a; id; cat /etc/os-release | head -2").Output(ctx)
-	var exitErr *sandbox.ExitError
-	if errors.As(err, &exitErr) {
-		return fmt.Errorf("command failed: %w", err)
-	}
+	// Exec is one plain POST /exec. Output, Run and CombinedOutput attach to
+	// the process over a WebSocket, which fails behind the sandbox proxy.
+	res, err := box.Command("sh", "-c", "uname -a; id; head -2 /etc/os-release").Exec(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("exec: %w", err)
 	}
-	fmt.Print(string(out))
+	os.Stdout.Write(res.Stdout)
+	os.Stderr.Write(res.Stderr)
+	if res.Incomplete {
+		fmt.Fprintln(os.Stderr, "(output cut at the deployment's cap)")
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("command exited with %d", res.ExitCode)
+	}
 
 	if keep {
 		fmt.Println("left running:", box.ID())
