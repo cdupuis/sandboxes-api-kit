@@ -1,0 +1,139 @@
+name: publish kit
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Let an active publication finish before another run for this branch.
+concurrency:
+  group: publish-kit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # The upstream workflow builds the committed Git source and owns
+    # multi-platform builds, registry publication, and signed provenance.
+    uses: docker/github-builder/.github/workflows/build.yml@bb1eb9fb69408ac52395fb21f49c6b52d564529a # v1
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      output: image
+      context: .
+      file: sandboxes-api.yaml
+      # Pin the released frontend so builds do not follow a moving syntax tag.
+      build-args: |
+        BUILDKIT_SYNTAX=docker.io/docker/sandbox-kit:3.0.0-m.14@sha256:fcd2684c83ae7b17dd4b757d8ff1ab207908453cd457e013c21cc574fd6e20cd
+      platforms: linux/amd64,linux/arm64
+      # Build on native runners for each platform. The merged index omits
+      # frontend annotations; kit consumers use the platform manifests.
+      # Each platform keeps its SBOM and provenance through the merge.
+      # The shared builder generates SLSA v1 provenance automatically,
+      # using mode=min for private repositories and mode=max for public ones.
+      distribute: true
+      sbom: true
+      push: true
+      meta-images: ghcr.io/${{ github.repository }}
+      # Every branch gets a commit tag; only the default branch advances latest.
+      meta-tags: |
+        type=raw,value=sha-${{ github.sha }}
+        type=raw,value=latest,enable={{is_default_branch}}
+      meta-flavor: latest=false
+    secrets:
+      registry-auths: |
+        - registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+  validate:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install kit-tck
+        uses: docker/sandbox-kit-spec/actions/setup-tck@895b6ba40f07c6f0d3117f4303a6795ed8ae783b
+        with:
+          version: v3.0.0-m.14
+          # Pin the validator bytes as well as its release name.
+          sha256: cc246acdf0343f83a4f80d54fadf889f13e193c4b907d0c6c5a84aec7a46ebd8
+
+      - name: Validate the published kit
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          BUILD_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$DIGEST"
+          # Match metadata-action's lowercase image name for registry reads.
+          image="${IMAGE,,}@$DIGEST"
+          index="$RUNNER_TEMP/kit-index.json"
+          docker buildx imagetools inspect "$image" --raw > "$index"
+          # Attestation descriptors use unknown/unknown. Only runnable
+          # manifests count toward the platforms requested above.
+          jq -e '
+            [.manifests[].platform
+             | select(.os != "unknown" or .architecture != "unknown")
+             | .os + "/" + .architecture]
+            | sort == ["linux/amd64", "linux/arm64"]' "$index"
+          # TCK permits missing index annotations with a warning and checks
+          # the kit annotations retained on each platform manifest.
+          # Read the actual attestation payloads, indexed by platform,
+          # rather than accepting descriptors without SBOM or provenance.
+          # Allow earlier attempts of this run when only validation is retried.
+          attestations="$RUNNER_TEMP/kit-attestations.json"
+          docker buildx imagetools inspect "$image" \
+            --format '{"sbom":{{json .SBOM}},"provenance":{{json .Provenance}}}' \
+            > "$attestations"
+          jq -e '
+            . as $attestations
+            | all(["linux/amd64", "linux/arm64"][];
+                . as $platform
+                | $attestations.sbom[$platform].SPDX as $sbom
+                | $attestations.provenance[$platform].SLSA as $provenance
+                | (($sbom.spdxVersion // "") | startswith("SPDX-"))
+                  and $sbom.SPDXID == "SPDXRef-DOCUMENT"
+                  and $provenance.buildDefinition.buildType == "https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md"
+                  and (($provenance.runDetails.builder.id // "")
+                    | startswith(env.BUILD_RUN_URL + "/attempts/")))' "$attestations"
+          # Validate the registry artifact, including every platform
+          # manifest, rather than trusting the build's local result.
+          kit-tck validate "$image"
+          {
+            printf 'Validated kit: `%s`\n\n' "$image"
+            printf 'Platforms: `linux/amd64`, `linux/arm64`.\n'
+            printf 'Verified SPDX SBOM and SLSA provenance for each platform.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify latest points to the validated kit
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="${IMAGE,,}:latest"
+          latest_digest=$(docker buildx imagetools inspect "$image" \
+            --format '{{.Manifest.Digest}}')
+          if [ "$latest_digest" != "$DIGEST" ]; then
+            printf 'latest points to %s, expected %s\n' "$latest_digest" "$DIGEST" >&2
+            exit 1
+          fi
+          printf 'Verified `%s` points to `%s`.\n' "$image" "$DIGEST" \
+            >> "$GITHUB_STEP_SUMMARY"

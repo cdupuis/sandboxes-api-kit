@@ -1,0 +1,68 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Docker Sandboxes API
+description: Lets the agent call the Docker Sandboxes API at public-api.docker.com with the host's sbx login.
+sourceUrl: https://github.com/cdupuis/sandboxes-api-kit
+version: "0.1.0"
+licenses: [Apache-2.0]
+dockerfile: sandboxes-api.dockerfile
+
+capabilities:
+  # The same credential contract as sbx/scout-cli: the sandbox sees a
+  # sentinel, and the proxy puts the host's sbx login token on requests to
+  # the API host. No real credential reaches the image or the sandbox.
+  - type: com.docker.sandbox/credential@1
+    description: Docker Sandboxes API access through the host's sbx login
+    config:
+      service: sbx-login
+      phase: [runtime]
+      apiKey:
+        name: DOCKER_API_TOKEN
+        proxyManaged: true
+        inject:
+          - {domain: public-api.docker.com, header: Authorization, format: "Bearer %s"}
+
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - public-api.docker.com:443
+
+  # Optional, so a sandbox whose skill store already has a skill of this
+  # name still starts.
+  - type: com.docker.sandbox/agent-skill@1
+    optional: true
+    config:
+      path: /usr/share/sandboxes-api/sandboxes-api
+
+  # Both versions are offered while runtimes move from 1 to 2; a runtime
+  # selects one.
+  - type: com.docker.sandbox/agent-context@1
+    optional: true
+    config: &agent-context
+      content: |
+        # Docker Sandboxes API
+
+        You can manage the user's Docker cloud sandboxes over HTTPS at
+        https://public-api.docker.com (paths start with /v0).
+
+        - Authentication is proxy-managed. `DOCKER_API_TOKEN` holds a
+          sentinel, and the host's sbx login is put on every request to
+          public-api.docker.com. Send
+          `-H "Authorization: Bearer $DOCKER_API_TOKEN"` or no header at all.
+          Never print or copy the token, and do not run `sbx login` or
+          `docker login` for this API.
+        - List sandboxes: `curl -s https://public-api.docker.com/v0/sandboxes`
+        - The whole API is described by `GET /v0/openapi`; read it before
+          using a route you have not used yet.
+        - These are the user's real sandboxes. Ask before you create,
+          stop, delete or change one, and before running commands in a
+          sandbox you did not create in this session.
+
+        For more, use the `sandboxes-api` skill, or read
+        /usr/share/sandboxes-api/sandboxes-api/SKILL.md if it is not in
+        your skill list.
+  - type: com.docker.sandbox/agent-context@2
+    optional: true
+    config: *agent-context
